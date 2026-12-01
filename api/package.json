@@ -19,7 +19,7 @@
     "create-admin": "node --env-file-if-exists=.env src/scripts/createAdmin.js"
   },
   "dependencies": {
-    "@sentry/node": "11.4.0",
+    "@sentry/node": "11.21.0",
     "argon2": "0.45.1",
     "connect-pg-simple": "10.0.0",
     "drizzle-orm": "0.45.3",
