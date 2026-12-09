@@ -279,3 +279,46 @@ describe('when Safaricom is slow to give a final answer', () => {
     expect((await payRows(order.id))[0]).toMatchObject({ status: 'PAID', receipt: 'QK77LATE01', result_code: '0' });
   });
 });
+
+// On a laptop, Safaricom's callback can't reach the API: the order page's polling is what
+// settles a payment, by asking Safaricom itself (services/payments.js, checkOrderPayment).
+describe('when the order page is watching (no callback, e.g. on a laptop)', () => {
+  const queriesFor = (id) => fake.queries.filter((q) => q.CheckoutRequestID === id).length;
+
+  it('the page’s next poll asks Safaricom and shows PAID, without waiting for the job', async () => {
+    const { b, order } = await mpesaOrder();
+    const id = await ref(order.id);
+    fake.outcome.set(id, { state: 'paid' });
+    const seen = (await as(b).get(`/api/orders/${order.id}`)).body.order;
+    expect(seen).toMatchObject({ status: 'PAID', payment: { status: 'PAID' } });
+    expect((await orderRow(order.id)).status).toBe('PAID');
+  });
+
+  it('while Safaricom says "still processing" the page keeps waiting; polls close together ask once', async () => {
+    const { b, order } = await mpesaOrder();
+    const id = await ref(order.id);
+    const before = queriesFor(id);
+    const [r1, r2, r3] = await Promise.all([1, 2, 3].map(() => as(b).get(`/api/orders/${order.id}`)));
+    for (const r of [r1, r2, r3]) expect(r.body.order.payment).toMatchObject({ status: 'PENDING' });
+    expect(queriesFor(id) - before).toBe(1);                  // three tabs at once, one question
+    fake.outcome.set(id, { state: 'paid' });
+    expect((await as(b).get(`/api/orders/${order.id}`)).body.order.status).toBe('PENDING_PAYMENT');   // within 5 s: not asked again
+  });
+
+  it('a final "no" (cancelled on the phone) shows straight away with its message', async () => {
+    const { b, order } = await mpesaOrder();
+    const id = await ref(order.id);
+    fake.outcome.set(id, { state: 'failed', code: '1032' });
+    const seen = (await as(b).get(`/api/orders/${order.id}`)).body.order;
+    expect(seen.payment).toMatchObject({ status: 'FAILED', message: 'The M-Pesa prompt was cancelled.' });
+    expect(seen.status).toBe('PENDING_PAYMENT');              // still theirs to pay: a resend is allowed
+  });
+
+  it('only the order’s owner can make it ask: anyone else gets 404 and Safaricom isn’t asked', async () => {
+    const { order } = await mpesaOrder();
+    const id = await ref(order.id);
+    const before = queriesFor(id);
+    expect((await as(app).get(`/api/orders/${order.id}`)).status).toBe(404);
+    expect(queriesFor(id)).toBe(before);
+  });
+});

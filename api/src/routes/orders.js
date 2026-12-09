@@ -1,7 +1,8 @@
 // routes/orders.js: a shopper's own orders.
 //
 //   GET /api/orders       signed-in: order history, newest first
-//   GET /api/orders/:id   one order, to its owner only (the account, or the guest's browser)
+//   GET /api/orders/:id   one order, to its owner only (the account, or the guest's browser);
+//                         an M-Pesa prompt still waiting is checked with Safaricom first
 //   POST /api/orders/:id/pay  { phone? }  pay again: M-Pesa → another prompt (max 3),
 //                                          card → back to Paystack's page ({ redirectUrl })
 //   POST /api/orders/:id/check              card: "I'm back from Paystack", settle it now
@@ -19,7 +20,7 @@ import { validate } from '../middleware/validate.js';
 import { httpError } from '../middleware/errors.js';
 import { requireAuth } from './auth.js';
 import { canSeeOrder, loadOrder } from '../services/orders.js';
-import { newAttempt, pushPayment } from '../services/payments.js';
+import { checkOrderPayment, newAttempt, pushPayment } from '../services/payments.js';
 import { cardAttempt, checkCardOrder } from '../services/cardPayments.js';
 import { normalisePhone } from '../lib/kenya.js';
 import { limit } from '../middleware/rateLimit.js';
@@ -47,6 +48,9 @@ ordersRouter.get('/', requireAuth, async (req, res) => {
 ordersRouter.get('/:id', validate(z.strictObject({ id: z.uuid() }), 'params'), async (req, res) => {
   const { id } = req.valid.params;
   if (!(await canSeeOrder(req, id))) throw httpError(404, 'Order not found.');
+  // A prompt still waiting: ask Safaricom now, so the page shows the answer as soon as there is
+  // one (on a laptop, the only way it arrives). Throttled; see services/payments.js.
+  await checkOrderPayment(id);
   res.json({ order: await loadOrder(id) });
 });
 

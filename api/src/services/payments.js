@@ -252,6 +252,44 @@ export async function reconcilePayments(now = new Date()) {
   return settled;
 }
 
+/**
+ * The order page asked about this order (it polls every 3 seconds while a prompt is open). If an
+ * M-Pesa payment is still waiting, ask Safaricom now instead of leaving it to the minute job.
+ *
+ * Why: on a laptop, Safaricom's callback can't reach the API, so the only way a payment settles
+ * is by asking. The job asks once a minute and gives up after 3 minutes, and the sandbox often
+ * says "still processing" for a while, so a payment the shopper DID approve could be given up on
+ * before Safaricom answered. Asking while the shopper watches catches the answer when it comes.
+ * (Same as Safari Ember's checkBookingPayment.) In production the callback usually gets there
+ * first; this costs nothing then, because a settled payment is no longer PENDING.
+ *
+ * Throttled per payment: two tabs, or a fast poller, can't make us ask more than once every
+ * CHECK_EVERY_MS. The note is kept in memory (NURA runs as one process), so no new column and
+ * no migration. Read and set with no await in between, so even requests arriving together can't
+ * both get through: Node runs that part without interruption.
+ * Safaricom trouble is logged, never shown to the shopper as an error; the job still retries.
+ */
+const CHECK_EVERY_MS = 5000;
+const lastAsked = new Map();                     // payment id → when we last asked Safaricom
+
+export async function checkOrderPayment(orderId, now = Date.now()) {
+  const [p] = await db.select().from(payments)
+    .where(and(eq(payments.orderId, orderId), eq(payments.provider, 'DARAJA'),
+               eq(payments.status, 'PENDING'), isNotNull(payments.providerRef)))
+    .limit(1);                                   // at most one PENDING per order (a unique index)
+  if (!p) return;
+  if (now - (lastAsked.get(p.id) ?? 0) < CHECK_EVERY_MS) return;
+  lastAsked.set(p.id, now);
+  if (lastAsked.size > 500) {                    // forget old entries so the map can't grow forever
+    for (const [id, at] of lastAsked) if (now - at > NO_ANSWER_MS) lastAsked.delete(id);
+  }
+  try {
+    await settleFromQuery(p);
+  } catch (err) {
+    logger.warn({ err: err.message, paymentId: p.id }, 'STK query from the order page failed; will retry');
+  }
+}
+
 /** The latest attempt, as the order page shows it. */
 export async function paymentSummary(orderId) {
   const [p] = await db.select().from(payments).where(eq(payments.orderId, orderId))

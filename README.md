@@ -22,8 +22,12 @@ sign-in. Payments run in test mode.
   a wishlist, order history, saved delivery details, change password, delete account.
 - Checkout with **M-Pesa** (an STK prompt on the phone), **card** (Paystack's hosted page) or
   **cash on delivery** in Nairobi. A 15-minute window to pay; stock is held meanwhile.
+- M-Pesa fails a payment only on Safaricom's final "no": "still processing" keeps waiting; no
+  final answer after 3 minutes tells the shopper not to pay twice; a later proof of payment
+  still marks the order paid.
 - Emails at every step (received, confirmed, shipped, delivered, cancelled, refunds), and a
   newsletter with double opt-in.
+- Contact, privacy and terms pages, linked from the footer.
 
 **For the shop owner**
 
@@ -71,7 +75,7 @@ forwards, so the API can trust the shopper's real IP for rate limits.
 | Photos | Cloudinary | Any size on request from the address, so phones download small photos |
 | Hosting | Netlify (static), Render (API) | Free plans; the cost of that is designed around (see the case study) |
 | Monitoring | Sentry, UptimeRobot | |
-| Tests and CI | Vitest, Supertest, GitHub Actions, gitleaks, Dependabot | 441 tests on every push, plus a dependency audit and a secret scan of the whole history |
+| Tests and CI | Vitest, Supertest, GitHub Actions, gitleaks, Dependabot | 440+ tests on every push, plus a dependency audit and a secret scan of the whole history |
 
 ## The repository
 
@@ -81,7 +85,7 @@ frontend/        The site Netlify publishes: pages, styles, scripts, the admin (
 api/             The API Render runs
   src/           routes/ (HTTP) · services/ (business rules) · db/ (schema, seed) · lib/ · middleware/
   drizzle/       SQL migrations, in order
-  test/          441 tests, run against a real PostgreSQL
+  test/          440+ tests, run against a real PostgreSQL
   ops/           Production runbooks and scripts: moving the database, migrations, the live security probe
 tools/           photo-sizes.py: the 400/800/1200 px copies of the product photos
 netlify.toml     The proxy to the API, and "only build when the storefront changes"
@@ -108,6 +112,7 @@ the terminal, and checkout offers cash on delivery only.
 
 ## Status
 
-Finished as a portfolio project (October 2026). To take real money it would need Paystack live
-mode and Safaricom production access (both need a registered business), a domain of its own
-for email, and paid hosting plans: see the end of the case study.
+Finished as a portfolio project (October 2026); updated in November and December 2026 (M-Pesa
+payments that are still processing, footer and legal pages). To take real money it would need
+Paystack live mode and Safaricom production access (both need a registered business), a domain
+of its own for email, and paid hosting plans: see the end of the case study.
